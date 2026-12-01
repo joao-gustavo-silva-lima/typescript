@@ -43,11 +43,42 @@ function Command(name: string) {
   };
 }
 
+function Retry(attempts: number, delayMs: number = 0) {
+  const delay = Math.abs(delayMs);
+
+  return function (target: MethodT, context: ClassMethodDecoratorContext) {
+    return async function (this: Constructor, ...args: any[]) {
+      let missingAttempts = attempts;
+
+      while (missingAttempts > 0) {
+        if (missingAttempts < attempts && delay > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delay));
+        }
+
+        try {
+          missingAttempts--;
+          await target.call(this, args);
+          break;
+        } catch (error) {
+          if (missingAttempts === 0) {
+            throw error;
+          }
+        }
+      }
+    };
+  };
+}
+
 @RegisterCommands("world")
 class MyClass {
   @Command("greet")
+  @Retry(2, 1500)
   public static greet(name: string) {
-    console.log(`Hello ${name}`);
+    if (Math.random() < 0.5) {
+      throw new Error("GREETING_ERROR");
+    } else {
+      console.log(`Hello ${name}`);
+    }
   }
 }
 
