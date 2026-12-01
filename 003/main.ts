@@ -1,5 +1,5 @@
 type Constructor<T = any> = new (...args: any[]) => T;
-type MethodT = (this: Constructor<any>, ...args: any[]) => any;
+type MethodT = (this: unknown, ...args: any[]) => any;
 
 const CONSTRUCTORS = new Map<string, Constructor>();
 const COMMANDS = new Map<string, Function>();
@@ -25,7 +25,7 @@ function Command(name: string) {
       const constructor = context.static ? this : (this as any).constructor;
 
       const query = [...CONSTRUCTORS].find(
-        ([_, constructor]) => constructor === this
+        ([prefix, methodConstructor]) => methodConstructor === methodConstructor
       );
 
       if (query === undefined) {
@@ -57,8 +57,8 @@ function Retry(attempts: number, delayMs: number = 0) {
 
         try {
           missingAttempts--;
-          await target.call(this, args);
-          break;
+          const returnValue = await target.apply(this, args);
+          return returnValue;
         } catch (error) {
           if (missingAttempts === 0) {
             throw error;
@@ -69,10 +69,29 @@ function Retry(attempts: number, delayMs: number = 0) {
   };
 }
 
+function Time(label?: string) {
+  return function (target: MethodT, context: ClassMethodDecoratorContext) {
+    return async function (this: Constructor, ...args: any[]) {
+      try {
+        const initialTime = performance.now();
+        const returnValue = await target.apply(this, args);
+        const duration = performance.now() - initialTime;
+
+        console.log(`${label ?? target.name} | ${duration.toFixed(2)}ms`);
+
+        return returnValue;
+      } catch (error) {
+        throw error;
+      }
+    };
+  };
+}
+
 @RegisterCommands("world")
 class MyClass {
   @Command("greet")
   @Retry(2, 1500)
+  @Time()
   public static greet(name: string) {
     if (Math.random() < 0.5) {
       throw new Error("GREETING_ERROR");
@@ -83,6 +102,3 @@ class MyClass {
 }
 
 MyClass.greet("João");
-
-console.log(...CONSTRUCTORS);
-console.log(...COMMANDS);
